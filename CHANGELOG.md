@@ -1,0 +1,9 @@
+# Changelog
+
+## 1.0.0 (2026-12-09)
+- `/vehicle-manager` with a car and whatever you know: current mileage, what's overdue or due soon by miles **or** months (whichever comes first), and what to book together.
+- Common service schedules for gas, diesel, hybrid and electric vehicles (miles or km), always secondary to the owner's manual or the car's maintenance minder. Severe-service guidance in `references/maintenance.md`.
+- Registration, insurance, inspection / emissions, warranty (date or mileage), lease and loan dates with start-by windows (`references/renewals.md`).
+- Fuel and charging economy from full tank to full tank, cost per mile, a drop alert after three bad tanks with the usual causes (cold weather first), and running cost by month.
+- Open safety recalls by make, model and year from NHTSA's public API (`scripts/recalls.py`); never sends a VIN.
+- Garage dashboard artifact (needs-attention list, per-vehicle service bars, renewals, economy chart, monthly costs, one-tap logging), or a paste-back list on plans without artifacts; `.ics` calendar export; weekly reminders where Claude can schedule tasks; once-per-chat update check. Never books, pays or renews for you.
