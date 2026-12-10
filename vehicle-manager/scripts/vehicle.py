@@ -5,6 +5,13 @@ Usage:
     python3 vehicle.py garage.json [--today YYYY-MM-DD] [--md]
     python3 vehicle.py garage.json --ics garage.ics [--today YYYY-MM-DD]
     python3 vehicle.py --schedule gas|diesel|hybrid|ev [--unit mi|km]
+    python3 vehicle.py garage.json --trip 1200 [--trip-days 10] [--vehicle accord] [--md]
+        Road-trip check: services that fall due during the trip's miles or days, paperwork that
+        expires before you're back, and fuel cost at the latest price and average economy.
+    python3 vehicle.py garage.json --year 2026 [--md]
+        Cost of ownership for a calendar year per vehicle: fuel, service, repairs, other, cost per mile.
+    python3 vehicle.py garage.json --history accord [--md]
+        Clean service and repair history for one vehicle (for a buyer, a warranty claim or a new shop).
 
 garage.json is {"vehicles": [...], "log": [...], "settings": {...}} (the same records the dashboard keeps).
 
@@ -315,6 +322,86 @@ def report(data, today):
     return {"today": today.isoformat(), "vehicles": vehicles, "status": status, "remind": remind}
 
 
+def pick(rep, vid):
+    st = rep["status"]
+    if vid:
+        st = [s for s in st if s["id"] == vid or (s.get("name") or "").lower() == vid.lower()]
+    return st
+
+
+def trip(rep, miles, days, vid=None):
+    out = []
+    today = d(rep["today"])
+    for st in pick(rep, vid):
+        now = st["estimatedNow"] or 0
+        back = today + timedelta(days=days)
+        svc = [{"name": s["name"], "state": s["state"], "dueMiles": s["dueMiles"], "dueDate": s["dueDate"],
+                "when": "overdue now" if s["state"] == "overdue" else
+                        (f"at about mile {round(s['milesLeft'])} of the trip" if s["milesLeft"] is not None and s["milesLeft"] <= miles
+                         else f"on {s['dueDate']}, during the trip")}
+               for s in st["service"] if s["state"] == "overdue"
+               or (s["milesLeft"] is not None and s["milesLeft"] <= miles)
+               or (s["dueDate"] and d(s["dueDate"]) <= back)]
+        papers = [{"name": r["name"], "due": r["due"], "state": r["state"]} for r in st["renewals"]
+                  if r["state"] == "expired" or (r["due"] and d(r["due"]) <= back)
+                  or (r["milesLeft"] is not None and r["milesLeft"] <= miles)]
+        f = st["fuel"]
+        fuel_cost = None
+        if f["average"] and f["pricePerUnit"]:
+            qty = miles * f["average"] / 100 if f["lowerIsBetter"] else miles / f["average"]
+            fuel_cost = round(qty * f["pricePerUnit"], 2)
+        out.append({"vehicle": st["name"], "currency": st["currency"], "unit": st["unit"], "miles": miles, "days": days,
+                    "service": svc, "paperwork": papers, "fuelCost": fuel_cost, "ready": not svc and not papers})
+    return out
+
+
+def trip_md(rows):
+    lines = []
+    for t in rows:
+        lines.append(f"**{t['vehicle']}**, {t['miles']:,} {t['unit']} over {t['days']} days: "
+                     + ("ready to go." if t["ready"] else "sort these out first."))
+        lines += [f"- {s['name']}: {s['when']}" for s in t["service"]]
+        lines += [f"- {r['name']}: {'expired' if r['state'] == 'expired' else 'expires ' + human(r['due'])} before you're back" for r in t["paperwork"]]
+        if t["fuelCost"] is not None:
+            lines.append(f"Fuel: about {money(t['fuelCost'], t['currency'])} at your latest price and average economy.")
+        lines.append("Before any long drive: tire pressure (and spare), tread, lights, wipers and washer fluid.")
+    return "\n".join(lines)
+
+
+def year_costs(data, rep, year):
+    out = []
+    by_id = {(v.get("id") or v.get("name")): v for v in rep["vehicles"]}
+    for vid, v in by_id.items():
+        log = [e for e in data.get("log") or [] if e.get("vehicle") == vid and (e.get("date") or "").startswith(str(year))]
+        kinds = {}
+        for e in log:
+            c = num(e.get("cost"))
+            if c:
+                k = {"service": "service", "repair": "repairs", "fuel": "fuel"}.get(e.get("kind"), "other")
+                kinds[k] = round(kinds.get(k, 0) + c, 2)
+        odo = sorted(num(e.get("odometer")) for e in log if num(e.get("odometer")) is not None)
+        dist = round(odo[-1] - odo[0]) if len(odo) >= 2 else None
+        total = round(sum(kinds.values()), 2)
+        out.append({"vehicle": v.get("name"), "year": str(year), "currency": v.get("currency") or (data.get("settings") or {}).get("currency") or "USD",
+                    "total": total, "byKind": kinds, "distance": dist, "unit": unit_of(v, data.get("settings") or {}),
+                    "perDistance": round(total / dist, 3) if dist else None})
+    return out
+
+
+def history(data, rep, vid):
+    st = pick(rep, vid)
+    if not st:
+        sys.exit(f"no vehicle {vid!r}")
+    st = st[0]
+    names = {it.get("id"): it.get("name") for v in rep["vehicles"] if (v.get("id") or v.get("name")) == st["id"] for it in v.get("schedule") or []}
+    rows = sorted((e for e in data.get("log") or [] if e.get("vehicle") == st["id"] and e.get("kind") in ("service", "repair")),
+                  key=lambda e: e.get("date") or "")
+    return {"vehicle": st["name"], "unit": st["unit"], "currency": st["currency"], "odometer": st["odometer"],
+            "entries": [{"date": e.get("date"), "odometer": num(e.get("odometer")), "kind": e.get("kind"),
+                         "work": ", ".join([names.get(i, i) for i in e.get("items") or []] + ([e["notes"]] if e.get("notes") else [])),
+                         "shop": e.get("shop"), "cost": num(e.get("cost"))} for e in rows]}
+
+
 def money(x, cur):
     if x is None:
         return "-"
@@ -398,6 +485,11 @@ def main(argv=None):
     p.add_argument("--ics")
     p.add_argument("--schedule", choices=sorted(SCHEDULES))
     p.add_argument("--unit", choices=["mi", "km"], default="mi")
+    p.add_argument("--trip", type=float)
+    p.add_argument("--trip-days", type=int, default=7)
+    p.add_argument("--vehicle")
+    p.add_argument("--year")
+    p.add_argument("--history")
     a = p.parse_args(argv)
     if a.schedule:
         print(json.dumps(schedule(a.schedule, a.unit), indent=1))
@@ -408,6 +500,33 @@ def main(argv=None):
     with open(a.file, encoding="utf-8") as fh:
         data = json.load(fh)
     rep = report(data, today)
+    if a.trip:
+        r = trip(rep, a.trip, a.trip_days, a.vehicle)
+        print(trip_md(r) if a.md else json.dumps(r, indent=1))
+        return 0
+    if a.year:
+        r = year_costs(data, rep, a.year)
+        if a.md:
+            print("\n".join(f"**{y['vehicle']}** {y['year']}: {money(y['total'], y['currency'])}"
+                            + (" (" + ", ".join(f"{k} {money(c, y['currency'])}" for k, c in sorted(y["byKind"].items(), key=lambda kv: -kv[1])) + ")" if y["byKind"] else "")
+                            + (f", {y['distance']:,} {y['unit']} driven, {money(y['perDistance'], y['currency'])} per {y['unit']}" if y["perDistance"] else "")
+                            for y in r) or "No vehicles.")
+        else:
+            print(json.dumps(r, indent=1))
+        return 0
+    if a.history:
+        h = history(data, rep, a.history)
+        if a.md:
+            lines = [f"**{h['vehicle']}** service history ({h['odometer']:,} {h['unit']} at last reading)" if h["odometer"] else f"**{h['vehicle']}** service history",
+                     "", f"| Date | {h['unit']} | Work | Shop | Cost |", "|---|---:|---|---|---:|"]
+            for e in h["entries"]:
+                odo = "" if e["odometer"] is None else f"{e['odometer']:,.0f}"
+                cost = money(e["cost"], h["currency"]) if e["cost"] else ""
+                lines.append(f"| {e['date']} | {odo} | {e['work']} | {e['shop'] or ''} | {cost} |")
+            print("\n".join(lines) if h["entries"] else f"No services logged for {h['vehicle']} yet.")
+        else:
+            print(json.dumps(h, indent=1))
+        return 0
     if a.ics:
         with open(a.ics, "w", encoding="utf-8", newline="") as fh:
             fh.write(ics(rep, today))

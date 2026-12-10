@@ -1,6 +1,6 @@
 # Vehicle Manager: a Claude skill
 
-Version 1.0.0 · [Changelog](CHANGELOG.md) · [Download](https://github.com/yaswanth8/vehicle-manager-skill/raw/main/dist/vehicle-manager.zip)
+Version 1.1.0 · [Changelog](CHANGELOG.md) · [Download](https://github.com/yaswanth8/vehicle-manager-skill/raw/main/dist/vehicle-manager.zip)
 
 Tell Claude about your car, truck or motorcycle and it keeps the logbook: what maintenance is due by miles or months, when registration, insurance and inspection need renewing, what fuel or charging is costing you, and whether there's an open safety recall.
 
@@ -35,6 +35,9 @@ weather and winter fuel; check tire pressure. $69 on gas in the last 30 days, ab
 - **Paperwork.** Registration, insurance, safety / emissions inspection, warranty (date or mileage), lease end and mileage cap, loan payoff, each with a start-by date.
 - **Fuel and charging economy.** Full tank to full tank (partial fills handled), mpg, L/100 km or mi/kWh, cost per mile, and an alert when the last three tanks are 15% worse, with the usual causes (cold weather first, per fueleconomy.gov).
 - **Running cost.** Fuel, service and repairs by month and for the last 12 months.
+- **Road-trip check.** "1,200 miles next week": what comes due on the way, paperwork that expires before you're back, and the fuel bill.
+- **Cost of ownership.** A year's fuel, service and repairs per vehicle with cost per mile.
+- **Service history for resale.** A clean table of every service and repair to hand a buyer, a warranty desk or a new mechanic.
 - **Recalls.** Open NHTSA recalls by make, model and year, "park it" recalls first. Sends no VIN.
 - **Receipts and photos.** Paste or snap a service invoice; Claude logs the work against your schedule and drops card and invoice numbers.
 - **A private dashboard.** On plans with artifacts, a **Garage** dashboard holds everything: needs-attention list, per-vehicle service bars, renewals, an economy chart, monthly costs and one-tap logging for fill-ups, services and odometer readings.

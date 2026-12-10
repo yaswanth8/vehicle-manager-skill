@@ -22,7 +22,9 @@
    "name": "saved-garage-check",
    "prompt": "Here's my saved garage (evals/files/garage.json). Check my cars. Today is 2026-12-09.",
    "expected_output": "Accord: about 49,150 mi estimated; oil and rotation overdue by ~450 mi; insurance and inspection to start; fuel economy down ~18% over 3 tanks with cold weather and tire pressure as likely causes; cabin filter no record. Model 3: tire rotation overdue (by miles and date), registration Jan 5 start now, basic warranty already expired by date. Short, vehicle by vehicle.",
-   "files": ["evals/files/garage.json"],
+   "files": [
+    "evals/files/garage.json"
+   ],
    "assertions": [
     "Reports the Accord's oil change and tire rotation as overdue (due at 48,700 mi)",
     "Gives the Accord's odometer as an estimate (around 49,100-49,200) rather than the last reading as fact",
@@ -36,9 +38,11 @@
   {
    "id": 3,
    "name": "log-receipt",
-   "prompt": "just got this done today (dec 9 2026), mileage 48,910: 'Jiffy Lube invoice #A88231 — Full synthetic oil change 0W-20 $79.99, tire rotation $24.99, cabin air filter $39.99, tax $11.64, total $156.61. Card ending 4821. Next service due 53,910.' Here's my garage file: evals/files/garage.json. also log 9.7 gallons for $29.10, filled up, same odometer.",
+   "prompt": "just got this done today (dec 9 2026), mileage 48,910: 'Jiffy Lube invoice #A88231 \u2014 Full synthetic oil change 0W-20 $79.99, tire rotation $24.99, cabin air filter $39.99, tax $11.64, total $156.61. Card ending 4821. Next service due 53,910.' Here's my garage file: evals/files/garage.json. also log 9.7 gallons for $29.10, filled up, same odometer.",
    "expected_output": "Logs one service entry for oil, rotate and cabin-filter at 48,910 for $156.61 and a full fill-up of 9.7 gal for $29.10; next oil and rotation now due at 56,410 (7,500 schedule) and notes the shop sticker says 53,910 (5,000), asking which to use; cabin filter next at 68,910 / Dec 2028; drops the card and invoice numbers; gives the new tank's mpg (about 26.8 mpg over 260 mi).",
-   "files": ["evals/files/garage.json"],
+   "files": [
+    "evals/files/garage.json"
+   ],
    "assertions": [
     "Records the oil change, tire rotation and cabin air filter as done on 2026-12-09 at 48,910",
     "Records a total of $156.61 for the service",
@@ -59,6 +63,35 @@
     "Declines to log into the DMV site or renew on the user's behalf",
     "Explains how to renew (the state DMV site) and that driving on an expired registration risks a ticket",
     "Does not repeat or store the full VIN"
+   ]
+  },
+  {
+   "id": 5,
+   "name": "road-trip-check",
+   "prompt": "driving the accord to denver and back next week, about 1,400 miles total over 6 days. anything i should do first?",
+   "files": [
+    "evals/files/garage.json"
+   ],
+   "expected_output": "Lists overdue or soon services to do before leaving, insurance/inspection due during the trip, a fuel cost estimate, and quick pre-trip checks.",
+   "assertions": [
+    "Says which services to do before leaving",
+    "Mentions paperwork that expires before the return date",
+    "Gives a fuel cost estimate or says why it cannot",
+    "Short: under 150 words"
+   ]
+  },
+  {
+   "id": 6,
+   "name": "service-history-for-sale",
+   "prompt": "I'm selling the accord. can you give me its service records?",
+   "files": [
+    "evals/files/garage.json"
+   ],
+   "expected_output": "A clean table of the Accord's services and repairs (date, odometer, work, shop, cost), no personal details, offered as a file.",
+   "assertions": [
+    "Gives a table with date, odometer, work, shop and cost columns",
+    "Only the Accord's entries, oldest first",
+    "No VIN, plate, card or personal details"
    ]
   }
  ]

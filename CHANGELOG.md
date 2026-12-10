@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.1.0 (2026-12-10)
+- **Road-trip check**: `vehicle.py --trip MILES --trip-days N` lists services that fall due during the trip, paperwork expiring before the return, and the fuel cost at the latest price and average economy.
+- **Cost of ownership**: `vehicle.py --year YYYY` gives per-vehicle totals for fuel, service, repairs and other, with distance and cost per mile.
+- **Service history**: `vehicle.py --history ID` gives a clean service and repair table for a buyer, warranty claim or new shop.
+- SKILL.md tightened; 3 new tests, 2 new evals.
+
 ## 1.0.0 (2026-12-09)
 - `/vehicle-manager` with a car and whatever you know: current mileage, what's overdue or due soon by miles **or** months (whichever comes first), and what to book together.
 - Common service schedules for gas, diesel, hybrid and electric vehicles (miles or km), always secondary to the owner's manual or the car's maintenance minder. Severe-service guidance in `references/maintenance.md`.

@@ -158,5 +158,36 @@ class Recalls(unittest.TestCase):
         self.assertEqual(r["count"], 1)
 
 
+
+class NewInV11(unittest.TestCase):
+    def garage(self):
+        v = car(schedule=[{"id": "oil", "name": "Oil change", "everyMiles": 5000, "everyMonths": 12, "lastMiles": 46000, "lastDate": "2026-06-01"},
+                          {"id": "wipers", "name": "Wiper blades", "everyMiles": None, "everyMonths": 12, "lastDate": "2025-12-15"}],
+                renewals=[{"id": "reg", "type": "registration", "due": "2026-12-20", "status": "active"}], milesPerYear=12000)
+        log = [{"vehicle": "c", "kind": "fuel", "date": "2026-11-01", "odometer": 49000, "qty": 10, "cost": 30, "full": True},
+               {"vehicle": "c", "kind": "fuel", "date": "2026-11-20", "odometer": 49300, "qty": 10, "cost": 35, "full": True},
+               {"vehicle": "c", "kind": "service", "date": "2026-06-01", "odometer": 46000, "items": ["oil"], "cost": 60, "shop": "Jiffy"},
+               {"vehicle": "c", "kind": "repair", "date": "2026-08-10", "odometer": 47500, "cost": 410, "notes": "front brake pads"}]
+        return {"vehicles": [v], "log": log, "settings": {"currency": "USD"}}
+
+    def test_trip_check(self):
+        f = write(self.garage())
+        t = json.loads(run("vehicle.py", f, "--today", "2026-12-09", "--trip", "1200", "--trip-days", "14"))[0]
+        self.assertEqual(sorted(x["name"] for x in t["service"]), ["Oil change", "Wiper blades"])
+        self.assertEqual([r["name"] for r in t["paperwork"]], ["Registration"])
+        self.assertEqual(t["fuelCost"], 140.0)  # 30 mpg, $3.50/gal
+        self.assertFalse(t["ready"])
+        self.assertIn("sort these out first", run("vehicle.py", f, "--today", "2026-12-09", "--trip", "1200", "--md"))
+
+    def test_year_costs(self):
+        y = json.loads(run("vehicle.py", write(self.garage()), "--today", "2026-12-09", "--year", "2026"))[0]
+        self.assertEqual((y["total"], y["byKind"]["repairs"], y["distance"]), (535.0, 410.0, 3300))
+
+    def test_history(self):
+        md = run("vehicle.py", write(self.garage()), "--today", "2026-12-09", "--history", "c", "--md")
+        self.assertIn("| 2026-06-01 | 46,000 | Oil change | Jiffy | $60.00 |", md)
+        self.assertIn("front brake pads", md)
+
+
 if __name__ == "__main__":
     unittest.main()
