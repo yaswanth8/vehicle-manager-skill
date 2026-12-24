@@ -12,6 +12,10 @@ Usage:
         Cost of ownership for a calendar year per vehicle: fuel, service, repairs, other, cost per mile.
     python3 vehicle.py garage.json --history accord [--md]
         Clean service and repair history for one vehicle (for a buyer, a warranty claim or a new shop).
+    python3 vehicle.py garage.json --quote quote.json --vehicle accord [--md]
+        A shop's quote against the log and schedule, line by line: due, not due yet, no record, or
+        not on the schedule. quote.json is [{"item": "oil", "name": "Oil change", "price": 89}],
+        "item" being a schedule id when the line matches one. It never says a repair isn't needed.
 
 garage.json is {"vehicles": [...], "log": [...], "settings": {...}} (the same records the dashboard keeps).
 
@@ -368,6 +372,45 @@ def trip_md(rows):
     return "\n".join(lines)
 
 
+def quote(data, rep, lines, vid):
+    st = pick(rep, vid)
+    if len(st) != 1:
+        sys.exit("say which vehicle with --vehicle: " + ", ".join(str(s["id"]) for s in rep["status"]))
+    st = st[0]
+    log = [e for e in data.get("log") or [] if e.get("vehicle") == st["id"]]
+    out, totals = [], {}
+    for q in lines.get("lines", []) if isinstance(lines, dict) else lines:
+        name = q.get("name") or q.get("item") or "?"
+        keys = {str(q.get("item") or "").lower(), str(name).lower()}
+        s = next((s for s in st["service"] if str(s["id"]).lower() in keys or str(s["name"]).lower() in keys), None)
+        # a past price only counts when that visit did nothing else
+        solo = [e for e in log if s and e.get("items") == [s["id"]] and num(e.get("cost")) and d(e.get("date"))]
+        past = num(max(solo, key=lambda e: d(e["date"]))["cost"]) if solo else None
+        verdict = {"overdue": "due", "soon": "due", "ok": "not due", "unknown": "no record"}[s["state"]] if s else "not on schedule"
+        price = num(q.get("price"))
+        totals[verdict] = round(totals.get(verdict, 0) + (price or 0), 2)
+        if s and not q.get("name"):
+            name = s["name"]
+        out.append({"name": name, "price": price, "verdict": verdict, "lastDate": s and s["lastDate"], "lastMiles": s and s["lastMiles"],
+                    "dueMiles": s and s["dueMiles"], "dueDate": s and s["dueDate"], "paidBefore": past})
+    return {"vehicle": st["name"], "unit": st["unit"], "currency": st["currency"], "lines": out, "totals": totals,
+            "total": round(sum(totals.values()), 2)}
+
+
+def quote_md(r):
+    u, cur = r["unit"], r["currency"]
+    at = lambda miles, day: " / ".join(x for x in (f"{miles:,.0f} {u}" if miles is not None else "", human(day) if day else "") if x)
+    out = [f"**{r['vehicle']}** quote, {money(r['total'], cur)}", "", "| Line | Price | Verdict | Why |", "|---|---:|---|---|"]
+    for x in r["lines"]:
+        due, last = at(x["dueMiles"], x["dueDate"]), at(x["lastMiles"], x["lastDate"])
+        why = {"due": f"due {due}" + (", whichever is first" if " / " in due else ""), "not due": f"last done {last}; next {due}",
+               "no record": "never logged; ask when it was last done",
+               "not on schedule": "ask what they found, and to see it"}[x["verdict"]]
+        why += f"; you paid {money(x['paidBefore'], cur)} last time" if x["paidBefore"] else ""
+        out.append(f"| {x['name']} | {money(x['price'], cur)} | {x['verdict']} | {why} |")
+    return "\n".join(out + ["", "By verdict: " + ", ".join(f"{k} {money(v, cur)}" for k, v in r["totals"].items()) + "."])
+
+
 def year_costs(data, rep, year):
     out = []
     by_id = {(v.get("id") or v.get("name")): v for v in rep["vehicles"]}
@@ -490,6 +533,7 @@ def main(argv=None):
     p.add_argument("--vehicle")
     p.add_argument("--year")
     p.add_argument("--history")
+    p.add_argument("--quote")
     a = p.parse_args(argv)
     if a.schedule:
         print(json.dumps(schedule(a.schedule, a.unit), indent=1))
@@ -500,6 +544,11 @@ def main(argv=None):
     with open(a.file, encoding="utf-8") as fh:
         data = json.load(fh)
     rep = report(data, today)
+    if a.quote:
+        with open(a.quote, encoding="utf-8") as fh:
+            r = quote(data, rep, json.load(fh), a.vehicle)
+        print(quote_md(r) if a.md else json.dumps(r, indent=1))
+        return 0
     if a.trip:
         r = trip(rep, a.trip, a.trip_days, a.vehicle)
         print(trip_md(r) if a.md else json.dumps(r, indent=1))
