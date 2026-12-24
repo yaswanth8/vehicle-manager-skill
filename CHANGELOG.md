@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.2.0 (2026-12-24)
+- **Shop quote check**: `vehicle.py --quote quote.json` marks each line of a mechanic's quote as due, not due yet, no record, or not on the schedule, with what you paid last time and a question to ask.
+- Shorter instructions; 1 new test, 1 new eval.
+
 ## 1.1.0 (2026-12-10)
 - **Road-trip check**: `vehicle.py --trip MILES --trip-days N` lists services that fall due during the trip, paperwork expiring before the return, and the fuel cost at the latest price and average economy.
 - **Cost of ownership**: `vehicle.py --year YYYY` gives per-vehicle totals for fuel, service, repairs and other, with distance and cost per mile.

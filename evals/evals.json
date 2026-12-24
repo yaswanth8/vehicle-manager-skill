@@ -93,6 +93,21 @@
     "Only the Accord's entries, oldest first",
     "No VIN, plate, card or personal details"
    ]
+  },
+  {
+   "id": 7,
+   "name": "shop-quote",
+   "prompt": "dealer quoted me: oil change $89, engine air filter $75, fuel system cleaning $160. do I need all this on the accord?",
+   "files": [
+    "evals/files/garage.json"
+   ],
+   "expected_output": "Runs the quote check, leads with what is due, says what can wait by the log, and gives a question to ask about the cleaning.",
+   "assertions": [
+    "Gives a verdict for each of the three lines",
+    "Uses the log and schedule for the verdicts",
+    "Suggests asking to see or explain the fuel system cleaning",
+    "Does not call the shop dishonest or diagnose the car"
+   ]
   }
  ]
 }

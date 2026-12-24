@@ -189,5 +189,21 @@ class NewInV11(unittest.TestCase):
         self.assertIn("front brake pads", md)
 
 
+    def test_quote_against_the_log(self):
+        g = {"vehicles": [{"id": "c", "name": "Civic", "odometer": 48000, "odometerDate": "2026-12-09", "schedule": [
+                {"id": "oil", "name": "Oil change", "everyMiles": 5000, "everyMonths": 12},
+                {"id": "air-filter", "name": "Engine air filter", "everyMiles": 30000, "everyMonths": 36},
+                {"id": "coolant", "name": "Coolant", "everyMiles": 100000, "everyMonths": 120}]}],
+             "log": [{"vehicle": "c", "kind": "service", "date": "2026-01-05", "odometer": 43000, "items": ["oil"], "cost": 60},
+                     {"vehicle": "c", "kind": "service", "date": "2026-06-01", "odometer": 45000, "items": ["air-filter", "x"], "cost": 90}]}
+        q = write([{"item": "oil", "price": 89}, {"name": "Engine air filter", "price": 70}, {"item": "coolant", "price": 180},
+                   {"name": "Fuel system cleaning", "price": 150}])
+        r = json.loads(run("vehicle.py", write(g), "--today", "2026-12-09", "--quote", q, "--vehicle", "c"))
+        self.assertEqual([x["verdict"] for x in r["lines"]], ["due", "not due", "no record", "not on schedule"])
+        self.assertEqual([x["paidBefore"] for x in r["lines"]], [60, None, None, None])
+        self.assertEqual((r["total"], r["totals"]["due"]), (489, 89))
+        self.assertIn("next 75,000 mi", run("vehicle.py", write(g), "--today", "2026-12-09", "--quote", q, "--vehicle", "c", "--md"))
+
+
 if __name__ == "__main__":
     unittest.main()
