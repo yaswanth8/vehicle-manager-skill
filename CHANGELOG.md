@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.3.0 (2026-12-31)
+- **Year plan**: `--plan` groups the next 12 months of services into as few shop visits as possible, with what each cost last time.
+- **Fixed**: one mistyped odometer reading (513,000 for 51,300) put every service overdue; it is now ignored and pointed out (script and dashboard). A service logged without mileage lost its next-due mileage. The road-trip check said nothing about brakes or tires with no record.
+- Shorter instructions; 4 back-test cases in `tests/test_backtest.py`, 1 new eval.
+
 ## 1.2.0 (2026-12-24)
 - **Shop quote check**: `vehicle.py --quote quote.json` marks each line of a mechanic's quote as due, not due yet, no record, or not on the schedule, with what you paid last time and a question to ask.
 - Shorter instructions; 1 new test, 1 new eval.

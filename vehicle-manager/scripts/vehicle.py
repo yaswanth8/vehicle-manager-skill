@@ -17,6 +17,9 @@ Usage:
         not on the schedule. quote.json is [{"item": "oil", "name": "Oil change", "price": 89}],
         "item" being a schedule id when the line matches one. It never says a repair isn't needed.
 
+    python3 vehicle.py garage.json --plan [MONTHS] [--vehicle accord] [--md]
+        The next 12 months of services grouped into as few shop visits as possible, with past prices.
+
 garage.json is {"vehicles": [...], "log": [...], "settings": {...}} (the same records the dashboard keeps).
 
 Report (JSON, or Markdown with --md):
@@ -25,7 +28,8 @@ Report (JSON, or Markdown with --md):
              mileage, due date and state (overdue / soon / ok / unknown), every renewal, fuel economy,
              cost per mile and spend by month
   remind     what needs saying: overdue or soon services, renewals in their lead window, a fuel
-             economy drop, items with no service record
+             economy drop, items with no service record, entries that look like typos (odometer
+             going down or jumping, the same entry twice)
 
 Rules (the dashboard uses the same ones):
   * A service is due at whichever comes first: last miles + everyMiles, or last date + everyMonths.
@@ -42,7 +46,7 @@ import argparse
 import calendar
 import json
 import sys
-from datetime import date, datetime, timedelta
+from datetime import date, datetime, timedelta, timezone
 
 LEAD = {"registration": 30, "insurance": 30, "inspection": 30, "emissions": 30, "warranty": 60,
         "lease": 90, "loan": 30, "parking-permit": 14, "toll-tag": 14, "other": 30}
@@ -122,7 +126,12 @@ def readings(v, log):
         if num(e.get("odometer")) is not None and d(e.get("date")):
             r.append((d(e["date"]), num(e["odometer"])))
     r.sort()
-    return r
+    # skip typos (going down, or an impossible jump) so one bad entry can't move every due date; oddities() names them
+    top, kept = (1600 if (v.get("unit") or "mi").lower() == "km" else 1000), r[:1]
+    for x in r[1:]:
+        if 0 <= x[1] - kept[-1][1] <= top * max(1, (x[0] - kept[-1][0]).days):
+            kept.append(x)
+    return kept
 
 
 def rate(v, r, today, unit):
@@ -136,9 +145,40 @@ def rate(v, r, today, unit):
     return per_year / 365.0, "milesPerYear" if num(v.get("milesPerYear")) else "default"
 
 
+def odometer_on(r, day):
+    """Odometer on a date, between or just past the readings we have, or None."""
+    before, after = [x for x in r if x[0] <= day], [x for x in r if x[0] >= day]
+    if not before or not after:
+        return None
+    (d0, m0), (d1, m1) = before[-1], after[0]
+    return m0 if d0 == d1 else round(m0 + (m1 - m0) * (day - d0).days / (d1 - d0).days)
+
+
+def oddities(v, log, unit):
+    """Entries that look like typos: they would throw off every due date and the fuel economy."""
+    out = []
+    rows = sorted(((d(e.get("date")), num(e.get("odometer")), e) for e in log if d(e.get("date")) and num(e.get("odometer")) is not None), key=lambda x: (x[0], x[1]))
+    if num(v.get("odometer")) is not None and d(v.get("odometerDate")):
+        rows = sorted(rows + [(d(v["odometerDate"]), num(v["odometer"]), {})], key=lambda x: (x[0], x[1]))
+    top = 1600 if unit == "km" else 1000
+    for (d0, m0, _), (d1, m1, _) in zip(rows, rows[1:]):
+        if m1 < m0:
+            out.append(f"odometer goes down: {m0:,.0f} on {d0} then {m1:,.0f} on {d1}")
+        elif m1 - m0 > top * max(1, (d1 - d0).days):
+            out.append(f"odometer jumps {m1 - m0:,.0f} {unit} in {max(1, (d1 - d0).days)} day(s): {m0:,.0f} on {d0} then {m1:,.0f} on {d1}")
+    seen = set()
+    for e in log:
+        key = (e.get("date"), e.get("kind"), num(e.get("odometer")), num(e.get("cost")), num(e.get("qty")), str(e.get("items")))
+        if key in seen and (num(e.get("cost")) or num(e.get("qty"))):
+            out.append(f"same {e.get('kind')} entry twice on {e.get('date')}")
+        seen.add(key)
+    return out
+
+
 def service_status(v, log, now_miles, per_day, today, settings):
-    rm = num(settings.get("remindMiles")) or (800 if unit_of(v, settings) == "km" else 500)
-    rd = int(num(settings.get("remindDays")) or 30)
+    rm, rd = num(settings.get("remindMiles")), num(settings.get("remindDays"))
+    rm = rm if rm is not None else (800 if unit_of(v, settings) == "km" else 500)
+    rd = int(rd if rd is not None else 30)
     out = []
     for it in v.get("schedule") or []:
         if it.get("status") == "archived":
@@ -148,7 +188,10 @@ def service_status(v, log, now_miles, per_day, today, settings):
             if e.get("kind") in ("service", "repair") and it.get("id") in (e.get("items") or []):
                 ed = d(e.get("date"))
                 if ed and (last_d is None or ed >= last_d):
-                    last_d, last_m = ed, num(e.get("odometer"))
+                    last_d = ed
+                    last_m = num(e.get("odometer"))
+                    if last_m is None:  # logged without mileage: read it off the readings around that day
+                        last_m = odometer_on(readings(v, log), ed)
         every_m, every_mo = num(it.get("everyMiles")), int(num(it.get("everyMonths")) or 0) or None
         s = {"id": it.get("id"), "name": it.get("name"), "lastMiles": last_m, "lastDate": last_d.isoformat() if last_d else None,
              "dueMiles": None, "dueDate": None, "milesLeft": None, "daysLeft": None, "projected": None, "state": "unknown"}
@@ -303,6 +346,8 @@ def report(data, today):
         st["renewals"] = renewal_status(v, now if now is not None else 0, today)
         st["fuel"] = fuel_stats(v, log, today, settings)
         st["costs"] = costs(log, today)
+        st["oddities"] = oddities(v, log, unit)
+        remind += [{"vehicle": v.get("name"), "what": x, "why": "looks like a typo"} for x in st["oddities"]]
         if now is None:
             remind.append({"vehicle": v.get("name"), "what": "odometer", "why": "no odometer reading yet"})
         if last_d and (today - last_d).days > 60:
@@ -321,7 +366,7 @@ def report(data, today):
             remind.append({"vehicle": v.get("name"), "what": "fuel economy", "why": f"down {abs(st['fuel']['trendPct'])}% over the last 3 fills"})
         vehicles.append(v)
         status.append(st)
-    order = {"expired": 0, "overdue": 0, "act": 1, "soon": 1}
+    order = {"looks like a typo": -1, "expired": 0, "overdue": 0, "act": 1, "soon": 1}
     remind.sort(key=lambda x: order.get(x["why"], 2))
     return {"today": today.isoformat(), "vehicles": vehicles, "status": status, "remind": remind}
 
@@ -355,7 +400,8 @@ def trip(rep, miles, days, vid=None):
             qty = miles * f["average"] / 100 if f["lowerIsBetter"] else miles / f["average"]
             fuel_cost = round(qty * f["pricePerUnit"], 2)
         out.append({"vehicle": st["name"], "currency": st["currency"], "unit": st["unit"], "miles": miles, "days": days,
-                    "service": svc, "paperwork": papers, "fuelCost": fuel_cost, "ready": not svc and not papers})
+                    "service": svc, "paperwork": papers, "fuelCost": fuel_cost, "noRecord": [s["name"] for s in st["service"] if s["state"] == "unknown" and s["id"] in ("oil", "brakes", "rotate", "coolant", "battery")],
+                    "ready": not svc and not papers})
     return out
 
 
@@ -363,13 +409,64 @@ def trip_md(rows):
     lines = []
     for t in rows:
         lines.append(f"**{t['vehicle']}**, {t['miles']:,} {t['unit']} over {t['days']} days: "
-                     + ("ready to go." if t["ready"] else "sort these out first."))
+                     + (("nothing else comes due." if t["noRecord"] else "ready to go.") if t["ready"] else "sort these out first."))
         lines += [f"- {s['name']}: {s['when']}" for s in t["service"]]
         lines += [f"- {r['name']}: {'expired' if r['state'] == 'expired' else 'expires ' + human(r['due'])} before you're back" for r in t["paperwork"]]
+        if t["noRecord"]:
+            lines.append(f"No record, so check before you go: {', '.join(t['noRecord'])}.")
         if t["fuelCost"] is not None:
             lines.append(f"Fuel: about {money(t['fuelCost'], t['currency'])} at your latest price and average economy.")
         lines.append("Before any long drive: tire pressure (and spare), tread, lights, wipers and washer fluid.")
     return "\n".join(lines)
+
+
+def plan(data, rep, months=12, vid=None):
+    """The next year of services grouped into as few shop visits as possible, with what each cost last time."""
+    today, out = d(rep["today"]), []
+    end = add_months(today, months)
+    for st in pick(rep, vid):
+        v = next(x for x in rep["vehicles"] if (x.get("id") or x.get("name")) == st["id"])
+        every = {i.get("id"): i for i in v.get("schedule") or []}
+        log = [e for e in data.get("log") or [] if e.get("vehicle") == st["id"]]
+        due = []
+        for s in st["service"]:
+            if not s["dueBy"]:
+                continue
+            solo = [e for e in log if e.get("items") == [s["id"]] and num(e.get("cost")) and d(e.get("date"))]
+            past = num(max(solo, key=lambda e: d(e["date"]))["cost"]) if solo else None
+            i = every.get(s["id"], {})
+            gaps = [x for x in ((num(i.get("everyMiles")) or 0) / st["perDay"] if st["perDay"] else 0, (num(i.get("everyMonths")) or 0) * 30.4) if x]
+            when = max(d(s["dueBy"]), today)
+            while when <= end:
+                due.append((when, s["name"], past))
+                if not gaps or min(gaps) < 14:
+                    break
+                when += timedelta(days=round(min(gaps)))
+        due.sort(key=lambda x: x[0])
+        visits = []
+        for when, name, past in due:  # anything due within 6 weeks of a visit is done at that visit, never later than due
+            if visits and (when - d(visits[-1]["date"])).days <= 42:
+                if name not in [w["name"] for w in visits[-1]["work"]]:
+                    visits[-1]["work"].append({"name": name, "lastCost": past})
+            else:
+                visits.append({"date": when.isoformat(), "work": [{"name": name, "lastCost": past}]})
+        known = [w["lastCost"] for x in visits for w in x["work"] if w["lastCost"]]
+        out.append({"vehicle": st["name"], "currency": st["currency"], "months": months, "visits": visits, "knownCost": round(sum(known), 2),
+                    "unpriced": sum(1 for x in visits for w in x["work"] if not w["lastCost"]), "noRecord": [s["name"] for s in st["service"] if s["state"] == "unknown"]})
+    return out
+
+
+def plan_md(rows):
+    out = []
+    for p in rows:
+        out.append(f"**{p['vehicle']}**, next {p['months']} months: {len(p['visits'])} visit{'s' if len(p['visits']) != 1 else ''}")
+        for x in p["visits"]:
+            out.append(f"- By {human(x['date'])}: " + ", ".join(w["name"] + (f" ({money(w['lastCost'], p['currency'])} last time)" if w["lastCost"] else "") for w in x["work"]))
+        if p["knownCost"]:
+            out.append(f"About {money(p['knownCost'], p['currency'])} at your past prices" + (f", plus {p['unpriced']} item(s) with no past price." if p["unpriced"] else "."))
+        if p["noRecord"]:
+            out.append(f"Not planned, no record: {', '.join(p['noRecord'])}.")
+    return "\n".join(out)
 
 
 def quote(data, rep, lines, vid):
@@ -488,6 +585,7 @@ def markdown(rep):
             t = f" Trend {f['trendPct']:+g}% over the last 3 fills." if f["trendPct"] is not None else ""
             cpd = f", fuel {money(f['costPerDistance'], st['currency'])}/{u}" if f["costPerDistance"] else ""
             lines.append(f"\nFuel: last {f['last']} {f['unit']}, average {f['average']} {f['unit']}{cpd}, {money(f['spend30'], st['currency'])} in the last 30 days.{t}")
+        lines += [f"- Check this entry: {x}." for x in st["oddities"]]
         lines.append("")
     if not rep["status"]:
         lines.append("No vehicles yet.")
@@ -496,7 +594,7 @@ def markdown(rep):
 
 def ics(rep, today):
     out = ["BEGIN:VCALENDAR", "VERSION:2.0", "PRODID:-//vehicle-manager//EN", "CALSCALE:GREGORIAN"]
-    stamp = datetime.utcnow().strftime("%Y%m%dT%H%M%SZ")
+    stamp = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%SZ")
 
     def ev(uid, day, title, desc, alarm_days):
         x = d(day)
@@ -534,6 +632,7 @@ def main(argv=None):
     p.add_argument("--year")
     p.add_argument("--history")
     p.add_argument("--quote")
+    p.add_argument("--plan", type=int, nargs="?", const=12, metavar="MONTHS")
     a = p.parse_args(argv)
     if a.schedule:
         print(json.dumps(schedule(a.schedule, a.unit), indent=1))
@@ -548,6 +647,10 @@ def main(argv=None):
         with open(a.quote, encoding="utf-8") as fh:
             r = quote(data, rep, json.load(fh), a.vehicle)
         print(quote_md(r) if a.md else json.dumps(r, indent=1))
+        return 0
+    if a.plan:
+        r = plan(data, rep, a.plan, a.vehicle)
+        print(plan_md(r) if a.md else json.dumps(r, indent=1))
         return 0
     if a.trip:
         r = trip(rep, a.trip, a.trip_days, a.vehicle)
