@@ -1,6 +1,6 @@
 # Vehicle Manager: a Claude skill
 
-Version 1.2.0 · [Changelog](CHANGELOG.md) · [Download](https://github.com/yaswanth8/vehicle-manager-skill/raw/main/dist/vehicle-manager.zip)
+Version 1.3.0 · [Changelog](CHANGELOG.md) · [Download](https://github.com/yaswanth8/vehicle-manager-skill/raw/main/dist/vehicle-manager.zip)
 
 Tell Claude about your car, truck or motorcycle and it keeps the logbook: what maintenance is due by miles or months, when registration, insurance and inspection need renewing, what fuel or charging is costing you, and whether there's an open safety recall.
 
@@ -30,6 +30,8 @@ weather and winter fuel; check tire pressure. $69 on gas in the last 30 days, ab
 
 ![The Garage dashboard](docs/dashboard.png)
 
+- **The year in a few visits.** Upcoming services grouped into as few trips to the shop as possible, with your past prices.
+- **Catches typos.** A mistyped odometer reading is pointed out instead of turning everything overdue.
 - **Check a mechanic's quote.** Line by line: due, not due yet (last done, next due), or not on the schedule, plus what you paid last time.
 - **Whichever comes first.** Every service item has a miles (or km) interval and a months interval; it's due at the earlier one. Starts from a common schedule for gas, diesel, hybrid or electric, and you can swap in your owner's manual numbers. Your car's maintenance minder always wins.
 - **Mileage between readings.** Today's odometer is estimated from how much you actually drive, so "due in 400 miles" turns into "around Dec 20".

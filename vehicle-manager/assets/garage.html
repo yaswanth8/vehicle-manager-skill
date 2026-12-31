@@ -192,15 +192,16 @@ table { border-collapse: collapse; font-size: 0.82rem; width: 100% } td, th { te
     const r = [];
     if (num(v.odometer) != null && parse(v.odometerDate)) r.push([parse(v.odometerDate), num(v.odometer)]);
     for (const e of logOf(v)) if (num(e.odometer) != null && parse(e.date)) r.push([parse(e.date), num(e.odometer)]);
-    r.sort((a, b) => a[0] - b[0]);
-    const t = today();
+    r.sort((a, b) => a[0] - b[0] || a[1] - b[1]);
+    const t = today(), top = unitOf(v) === 'km' ? 1600 : 1000; // skip typos: going down, or an impossible jump
+    for (let i = 1; i < r.length;) { const n = Math.max(1, days(r[i - 1][0], r[i][0])), up = r[i][1] - r[i - 1][1]; if (up < 0 || up > top * n) r.splice(i, 1); else i++ }
     let perDay = null, from = 'default';
     const recent = r.filter(x => days(x[0], t) <= 365);
     if (recent.length >= 2) { const span = days(recent[0][0], recent[recent.length - 1][0]), dist = Math.max(...recent.map(x => x[1])) - Math.min(...recent.map(x => x[1])); if (span >= 14 && dist >= 0) { perDay = dist / span; from = 'readings' } }
     if (perDay == null) { perDay = (num(v.milesPerYear) || (unitOf(v) === 'km' ? 20000 : 12000)) / 365; from = num(v.milesPerYear) ? 'milesPerYear' : 'default' }
     if (!r.length) return { now: null, perDay, from };
     const lastD = r[r.length - 1][0], lastM = Math.max(...r.map(x => x[1]));
-    return { now: lastM + perDay * Math.max(0, days(lastD, t)), last: lastM, lastD, perDay, from, estimated: lastD < t };
+    return { r, now: lastM + perDay * Math.max(0, days(lastD, t)), last: lastM, lastD, perDay, from, estimated: lastD < t };
   }
 
   function services(v, o) {
@@ -208,7 +209,7 @@ table { border-collapse: collapse; font-size: 0.82rem; width: 100% } td, th { te
     for (const it of v.schedule || []) {
       if (it.status === 'archived') continue;
       let lm = num(it.lastMiles), ld = parse(it.lastDate);
-      for (const e of logOf(v)) if (['service', 'repair'].includes(e.kind) && (e.items || []).includes(it.id)) { const ed = parse(e.date); if (ed && (!ld || ed >= ld)) { ld = ed; lm = num(e.odometer) } }
+      for (const e of logOf(v)) if (['service', 'repair'].includes(e.kind) && (e.items || []).includes(it.id)) { const ed = parse(e.date); if (ed && (!ld || ed >= ld)) { ld = ed; lm = num(e.odometer); if (lm == null && o.r) { const a = o.r.filter(x => x[0] <= ed).pop(), b = o.r.find(x => x[0] >= ed); if (a && b) lm = +a[0] === +b[0] ? a[1] : Math.round(a[1] + (b[1] - a[1]) * days(a[0], ed) / days(a[0], b[0])) } } }
       const em = num(it.everyMiles), emo = num(it.everyMonths);
       const s = { it, lm, ld, dueMiles: null, dueDate: null, milesLeft: null, daysLeft: null, projected: null, state: 'unknown', frac: 0 };
       if (lm != null && em && o.now != null) { s.dueMiles = lm + em; s.milesLeft = Math.round(s.dueMiles - o.now); s.projected = addDays(t, o.perDay > 0 ? Math.max(0, s.milesLeft) / o.perDay : 3650); s.frac = Math.max(s.frac, (o.now - lm) / em) }
